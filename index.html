@@ -1,0 +1,1057 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>실시간 인포그래픽 대시보드 | Live Data Analytics</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Pretendard & Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
+    <!-- PapaParse for robust CSV parsing -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+    <!-- Chart.js for Infographic Visualizations -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Noto Sans KR"', 'Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        brand: {
+                            50: '#eef2ff',
+                            100: '#e0e7ff',
+                            500: '#6366f1',
+                            600: '#4f46e5',
+                            700: '#4338ca',
+                            900: '#312e81',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+</head>
+<body class="bg-slate-50 text-slate-800 antialiased selection:bg-brand-500 selection:text-white min-h-screen flex flex-col">
+
+    <!-- Top Navigation & Live Control Bar -->
+    <header class="bg-white/80 backdrop-blur-md border-b border-slate-200 sticky top-0 z-30">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+            <!-- Brand & Title -->
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-brand-600 to-violet-500 flex items-center justify-center text-white shadow-md shadow-brand-500/20">
+                    <i data-lucide="bar-chart-3" class="w-5 h-5"></i>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h1 class="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">실시간 데이터 인포그래픽</h1>
+                        <span id="liveBadge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                            LIVE
+                        </span>
+                    </div>
+                    <p class="text-xs text-slate-500 hidden sm:block">Google Sheets 실시간 동기화 대시보드</p>
+                </div>
+            </div>
+
+            <!-- Action Controls -->
+            <div class="flex items-center gap-2 sm:gap-3">
+                <div class="hidden md:flex flex-col items-end mr-2 text-xs text-slate-500">
+                    <span id="lastUpdatedText">동기화 대기 중...</span>
+                    <span id="countdownText" class="text-[11px] text-slate-400">자동 갱신: 30초</span>
+                </div>
+
+                <!-- Auto Refresh Toggle -->
+                <button id="toggleAutoRefreshBtn" onclick="toggleAutoRefresh()" class="p-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition flex items-center gap-1.5 text-xs font-medium shadow-sm" title="자동 새로고침 켜기/끄기">
+                    <i id="autoRefreshIcon" data-lucide="pause-circle" class="w-4 h-4 text-brand-600"></i>
+                    <span class="hidden sm:inline" id="autoRefreshLabel">자동갱신 ON</span>
+                </button>
+
+                <!-- Manual Refresh Button -->
+                <button id="manualRefreshBtn" onclick="fetchSheetData(true)" class="p-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white transition flex items-center gap-1.5 text-xs font-semibold shadow-sm shadow-brand-500/20 active:scale-95">
+                    <i id="refreshSpinIcon" data-lucide="refresh-cw" class="w-4 h-4"></i>
+                    <span class="hidden sm:inline">지금 갱신</span>
+                </button>
+
+                <!-- Settings / Source Modal Button -->
+                <button onclick="toggleSourcePanel()" class="p-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 transition shadow-sm" title="데이터 소스 설정">
+                    <i data-lucide="settings-2" class="w-4 h-4"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- Collapsible Data Source & Column Mapping Bar -->
+        <div id="sourcePanel" class="hidden bg-slate-100 border-b border-slate-200 px-4 py-4 transition-all">
+            <div class="max-w-7xl mx-auto flex flex-col lg:flex-row gap-4 items-stretch lg:items-end justify-between">
+                <div class="flex-1">
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">연동된 Google Sheets CSV URL</label>
+                    <div class="flex gap-2">
+                        <input type="text" id="csvUrlInput" class="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500 text-slate-700"
+                            value="https://docs.google.com/spreadsheets/d/e/2PACX-1vRs6a60PWJloXiAh9NUMSnhdSS_DnNhpRXpTNFwra4v2C0H0nXbK43IX5jkwyfRijdrnzCFM-RBWfTt/pub?output=csv">
+                        <button onclick="updateCsvUrl()" class="px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold rounded-lg whitespace-nowrap transition">
+                            URL 적용
+                        </button>
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">기준 항목 (카테고리/라벨)</label>
+                        <select id="labelColumnSelect" onchange="reRenderFromSelection()" class="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500"></select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">주요 수치 (지표 1)</label>
+                        <select id="valueColumnSelect" onchange="reRenderFromSelection()" class="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500"></select>
+                    </div>
+                    <div class="col-span-2 sm:col-span-1">
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">보조 수치 (지표 2)</label>
+                        <select id="secondaryColumnSelect" onchange="reRenderFromSelection()" class="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500"></select>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Status / Error Toast Banner -->
+    <div id="statusBanner" class="hidden max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 mt-4">
+        <div id="statusBannerBox" class="p-4 rounded-2xl border flex items-start sm:items-center justify-between gap-4 text-sm">
+            <div class="flex items-center gap-3">
+                <i id="statusIcon" data-lucide="info" class="w-5 h-5 shrink-0"></i>
+                <span id="statusMessage">데이터를 불러오는 중입니다...</span>
+            </div>
+            <button onclick="hideStatusBanner()" class="text-xs font-semibold underline opacity-80 hover:opacity-100">닫기</button>
+        </div>
+    </div>
+
+    <!-- Main Dashboard Container -->
+    <main class="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+        <!-- Loading Skeleton Overlay -->
+        <div id="loadingOverlay" class="py-20 flex flex-col items-center justify-center text-center">
+            <div class="w-12 h-12 border-4 border-brand-200 border-t-brand-600 rounded-full animate-spin mb-4"></div>
+            <h2 class="text-base font-bold text-slate-800">스프레드시트 데이터를 실시간 분석 중입니다...</h2>
+            <p class="text-xs text-slate-500 mt-1">컬럼 구조를 자동으로 감지하여 인포그래픽을 구성합니다.</p>
+        </div>
+
+        <!-- Dashboard Content (Hidden until initial load completes) -->
+        <div id="dashboardContent" class="hidden space-y-6">
+
+            <!-- 1. Infographic Hero Summary Banner -->
+            <section class="bg-gradient-to-r from-slate-900 via-brand-900 to-slate-900 rounded-3xl p-6 sm:p-8 text-white shadow-xl relative overflow-hidden">
+                <div class="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+                    <div class="space-y-2 max-w-2xl">
+                        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 text-brand-100 text-xs font-medium backdrop-blur-sm">
+                            <i data-lucide="sparkles" class="w-3.5 h-3.5 text-amber-300"></i>
+                            <span id="datasetSummaryTag">실시간 데이터 인사이트 요약</span>
+                        </div>
+                        <h2 id="heroHeadline" class="text-2xl sm:text-3xl font-extrabold tracking-tight leading-snug">
+                            데이터 분석 리포트
+                        </h2>
+                        <p id="heroSubtext" class="text-sm text-slate-300 leading-relaxed">
+                            시트의 최신 데이터를 기반으로 핵심 지표와 분포 현황을 시각화했습니다.
+                        </p>
+                    </div>
+
+                    <!-- Highlight Mini-Gauge / Top Performer Badge -->
+                    <div class="bg-white/10 backdrop-blur-md border border-white/15 rounded-2xl p-5 min-w-[240px] flex flex-col justify-between">
+                        <span class="text-xs font-medium text-brand-100 uppercase tracking-wider">최고 기록 항목 (TOP 1)</span>
+                        <div class="my-2">
+                            <div id="topItemName" class="text-xl font-bold text-white truncate">-</div>
+                            <div id="topItemValue" class="text-2xl font-black text-amber-300 mt-0.5">-</div>
+                        </div>
+                        <div class="w-full bg-white/15 rounded-full h-2 mt-1 overflow-hidden">
+                            <div id="topItemShareBar" class="bg-amber-400 h-2 rounded-full transition-all duration-700" style="width: 0%"></div>
+                        </div>
+                        <span id="topItemShareText" class="text-[11px] text-slate-300 mt-1.5">전체 비중 0%</span>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 2. KPI Infographic Cards Grid -->
+            <section id="kpiGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <!-- Dynamically populated KPI cards -->
+            </section>
+
+            <!-- 3. Primary Infographic Charts Section -->
+            <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                <!-- Main Trend / Comparison Bar & Line Chart -->
+                <div class="lg:col-span-8 bg-white rounded-3xl border border-slate-200/80 p-6 shadow-sm flex flex-col">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-6">
+                        <div>
+                            <h3 id="mainChartTitle" class="text-base font-bold text-slate-900">항목별 주요 지표 현황</h3>
+                            <p id="mainChartSubtitle" class="text-xs text-slate-500">상위 데이터 기준 비교 시각화</p>
+                        </div>
+                        <div class="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl self-start">
+                            <button onclick="switchMainChartType('bar')" id="btnChartBar" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-900 shadow-sm transition">막대형</button>
+                            <button onclick="switchMainChartType('line')" id="btnChartLine" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition">추세선</button>
+                        </div>
+                    </div>
+                    <div class="relative flex-1 min-h-[300px] w-full">
+                        <canvas id="mainChartCanvas"></canvas>
+                    </div>
+                </div>
+
+                <!-- Composition Doughnut Infographic -->
+                <div class="lg:col-span-4 bg-white rounded-3xl border border-slate-200/80 p-6 shadow-sm flex flex-col">
+                    <div class="mb-4">
+                        <h3 id="doughnutChartTitle" class="text-base font-bold text-slate-900">구성 비율 인포그래픽</h3>
+                        <p class="text-xs text-slate-500">전체 대비 각 항목 점유율</p>
+                    </div>
+                    <div class="relative flex-1 min-h-[240px] flex items-center justify-center">
+                        <canvas id="doughnutChartCanvas"></canvas>
+                    </div>
+                    <div id="doughnutLegend" class="mt-4 space-y-2 max-h-36 overflow-y-auto pr-1 text-xs">
+                        <!-- Custom infographic progress legend -->
+                    </div>
+                </div>
+            </section>
+
+            <!-- 4. Secondary Infographic: Horizontal Ranking Progress Bars & Distribution -->
+            <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                <!-- Visual Infographic Progress Ranking -->
+                <div class="lg:col-span-6 bg-white rounded-3xl border border-slate-200/80 p-6 shadow-sm">
+                    <div class="flex items-center justify-between mb-5">
+                        <div>
+                            <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                                <i data-lucide="award" class="w-5 h-5 text-amber-500"></i>
+                                <span>TOP 랭킹 인포그래픽</span>
+                            </h3>
+                            <p class="text-xs text-slate-500">수치 기준 상위 항목 비주얼 게이지</p>
+                        </div>
+                        <span id="rankingMetricBadge" class="px-2.5 py-1 rounded-lg bg-brand-50 text-brand-700 text-xs font-semibold">기준 지표</span>
+                    </div>
+                    <div id="rankingBarsContainer" class="space-y-4">
+                        <!-- Rendered via JS -->
+                    </div>
+                </div>
+
+                <!-- Multi-Metric Comparison / Secondary Chart -->
+                <div class="lg:col-span-6 bg-white rounded-3xl border border-slate-200/80 p-6 shadow-sm flex flex-col">
+                    <div class="mb-5">
+                        <h3 id="secondaryChartTitle" class="text-base font-bold text-slate-900 flex items-center gap-2">
+                            <i data-lucide="layers" class="w-5 h-5 text-emerald-500"></i>
+                            <span>다차원 지표 비교</span>
+                        </h3>
+                        <p id="secondaryChartSubtitle" class="text-xs text-slate-500">주요 지표와 보조 지표의 상관관계</p>
+                    </div>
+                    <div class="relative flex-1 min-h-[260px] w-full">
+                        <canvas id="secondaryChartCanvas"></canvas>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 5. Interactive Live Data Table -->
+            <section class="bg-white rounded-3xl border border-slate-200/80 shadow-sm overflow-hidden">
+                <div class="p-6 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div>
+                        <h3 class="text-base font-bold text-slate-900">원본 실시간 데이터 테이블</h3>
+                        <p class="text-xs text-slate-500">총 <span id="tableTotalCount" class="font-bold text-brand-600">0</span>건의 레코드가 실시간으로 동기화되었습니다.</p>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <div class="relative flex-1 sm:w-64">
+                            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                            <input type="text" id="tableSearchInput" oninput="filterTable()" placeholder="데이터 검색..." class="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-500">
+                        </div>
+                        <button onclick="exportFilteredCsv()" class="px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition">
+                            <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                            <span>CSV 저장</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="overflow-x-auto max-h-[420px]">
+                    <table class="w-full text-left border-collapse">
+                        <thead id="dataTableHead" class="bg-slate-50 sticky top-0 z-10 border-b border-slate-200 text-xs font-bold text-slate-600 uppercase tracking-wider">
+                            <!-- Headers -->
+                        </thead>
+                        <tbody id="dataTableBody" class="divide-y divide-slate-100 text-sm text-slate-700">
+                            <!-- Rows -->
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+        </div>
+    </main>
+
+    <!-- Footer -->
+    <footer class="bg-white border-t border-slate-200 py-5 mt-8">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
+            <p>실시간 Google Sheets 인포그래픽 대시보드 • 자동 파싱 및 시각화 엔진</p>
+            <p id="footerDataHash">연결 상태: 정상</p>
+        </div>
+    </footer>
+
+    <script>
+        /**
+         * Global State & Configuration
+         */
+        let CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vRs6a60PWJloXiAh9NUMSnhdSS_DnNhpRXpTNFwra4v2C0H0nXbK43IX5jkwyfRijdrnzCFM-RBWfTt/pub?output=csv";
+        let rawData = [];
+        let headers = [];
+        let numericColumns = [];
+        let categoricalColumns = [];
+
+        let selectedLabelCol = "";
+        let selectedValueCol = "";
+        let selectedSecondaryCol = "";
+        let currentMainChartType = "bar";
+
+        let mainChartInstance = null;
+        let doughnutChartInstance = null;
+        let secondaryChartInstance = null;
+
+        let isAutoRefresh = true;
+        let refreshIntervalSeconds = 30;
+        let countdown = refreshIntervalSeconds;
+        let timerId = null;
+
+        // Color Palette for Infographics
+        const PALETTE = [
+            '#4f46e5', '#06b6d4', '#10b981', '#f59e0b', '#ec4899',
+            '#8b5cf6', '#14b8a6', '#f97316', '#3b82f6', '#6366f1'
+        ];
+
+        /**
+         * Initialize Dashboard on Window Load
+         */
+        window.addEventListener('DOMContentLoaded', () => {
+            lucide.createIcons();
+            fetchSheetData(false);
+            startAutoRefreshTimer();
+        });
+
+        /**
+         * Fetch CSV from Google Sheets (with CORS fallback proxy if needed)
+         */
+        async function fetchSheetData(isManual = false) {
+            const spinIcon = document.getElementById('refreshSpinIcon');
+            if (spinIcon) spinIcon.classList.add('animate-spin');
+
+            // Append cache-busting timestamp to ensure real-time freshness
+            const cacheBusterUrl = `${CSV_URL}${CSV_URL.includes('?') ? '&' : '?'}_t=${Date.now()}`;
+
+            try {
+                let csvText = await tryFetchText(cacheBusterUrl);
+                parseAndProcessCsv(csvText, isManual);
+            } catch (primaryError) {
+                console.warn("Direct fetch failed, attempting CORS proxy fallback...", primaryError);
+                try {
+                    const proxyUrl = `https://api.allorigins.win/raw?url=${encodeURIComponent(cacheBusterUrl)}`;
+                    let csvText = await tryFetchText(proxyUrl);
+                    parseAndProcessCsv(csvText, isManual);
+                } catch (proxyError) {
+                    console.error("All fetch methods failed:", proxyError);
+                    showStatusBanner(
+                        "실시간 데이터를 가져오는 데 실패했습니다. 네트워크 연결 또는 스프레드시트의 '웹에 게시(CSV)' 상태를 확인해주세요.",
+                        "error"
+                    );
+                    document.getElementById('loadingOverlay').classList.add('hidden');
+                }
+            } finally {
+                if (spinIcon) {
+                    setTimeout(() => spinIcon.classList.remove('animate-spin'), 400);
+                }
+                countdown = refreshIntervalSeconds;
+            }
+        }
+
+        async function tryFetchText(url) {
+            const response = await fetch(url, { cache: "no-store" });
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const text = await response.text();
+            if (!text || text.trim().startsWith("<!DOCTYPE html>")) {
+                throw new Error("Invalid CSV response (received HTML)");
+            }
+            return text;
+        }
+
+        /**
+         * Parse CSV using PapaParse and Analyze Column Types
+         */
+        function parseAndProcessCsv(csvText, isManual) {
+            Papa.parse(csvText, {
+                header: true,
+                skipEmptyLines: true,
+                complete: function(results) {
+                    if (!results.data || results.data.length === 0) {
+                        showStatusBanner("스프레드시트에 표시할 데이터가 비어 있습니다.", "warning");
+                        return;
+                    }
+
+                    rawData = results.data;
+                    headers = results.meta.fields.filter(h => h && h.trim() !== "");
+
+                    analyzeColumns();
+                    populateColumnSelectors();
+                    renderAllInfographics();
+
+                    // UI State Updates
+                    document.getElementById('loadingOverlay').classList.add('hidden');
+                    document.getElementById('dashboardContent').classList.remove('hidden');
+
+                    const nowStr = new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+                    document.getElementById('lastUpdatedText').textContent = `최근 동기화: ${nowStr}`;
+                    document.getElementById('footerDataHash').textContent = `연결 상태: 정상 (${rawData.length}행 × ${headers.length}열)`;
+
+                    if (isManual) {
+                        showStatusBanner(`최신 데이터(${rawData.length}건)로 업데이트되었습니다. (${nowStr})`, "success");
+                    }
+                    lucide.createIcons();
+                },
+                error: function(err) {
+                    showStatusBanner("CSV 파싱 중 오류가 발생했습니다: " + err.message, "error");
+                }
+            });
+        }
+
+        /**
+         * Automatically Detect Numeric vs Categorical Columns
+         */
+        function analyzeColumns() {
+            numericColumns = [];
+            categoricalColumns = [];
+
+            headers.forEach(col => {
+                let numericCount = 0;
+                let validCount = 0;
+
+                rawData.forEach(row => {
+                    const val = row[col];
+                    if (val !== undefined && val !== null && String(val).trim() !== "") {
+                        validCount++;
+                        const num = parseNumericValue(val);
+                        if (!isNaN(num)) {
+                            numericCount++;
+                        }
+                    }
+                });
+
+                // If >= 70% of non-empty values are numeric, treat as numeric metric
+                if (validCount > 0 && (numericCount / validCount) >= 0.7) {
+                    numericColumns.push(col);
+                } else {
+                    categoricalColumns.push(col);
+                }
+            });
+
+            // Auto-select default columns if not yet chosen or if headers changed
+            if (!selectedLabelCol || !headers.includes(selectedLabelCol)) {
+                selectedLabelCol = categoricalColumns[0] || headers[0];
+            }
+            if (!selectedValueCol || !headers.includes(selectedValueCol)) {
+                selectedValueCol = numericColumns[0] || (headers.length > 1 ? headers[1] : headers[0]);
+            }
+            if (!selectedSecondaryCol || !headers.includes(selectedSecondaryCol)) {
+                selectedSecondaryCol = numericColumns[1] || numericColumns[0] || "";
+            }
+        }
+
+        /**
+         * Clean and parse formatted numbers (e.g., "1,234", "₩50,000", "45.2%")
+         */
+        function parseNumericValue(val) {
+            if (typeof val === 'number') return val;
+            if (!val) return NaN;
+            const cleaned = String(val).replace(/[₩$,%\s,원명건개]/g, '').trim();
+            if (cleaned === '' || cleaned === '-') return NaN;
+            return Number(cleaned);
+        }
+
+        function formatNumber(num) {
+            if (isNaN(num)) return '-';
+            return new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 1 }).format(num);
+        }
+
+        /**
+         * Populate Column Mapping Dropdowns
+         */
+        function populateColumnSelectors() {
+            const labelSel = document.getElementById('labelColumnSelect');
+            const valSel = document.getElementById('valueColumnSelect');
+            const secSel = document.getElementById('secondaryColumnSelect');
+
+            labelSel.innerHTML = headers.map(h => `<option value="${escapeHtml(h)}" ${h === selectedLabelCol ? 'selected' : ''}>${escapeHtml(h)}</option>`).join('');
+
+            const metricOptions = numericColumns.length > 0 ? numericColumns : headers;
+            valSel.innerHTML = metricOptions.map(h => `<option value="${escapeHtml(h)}" ${h === selectedValueCol ? 'selected' : ''}>${escapeHtml(h)}</option>`).join('');
+
+            secSel.innerHTML = `<option value="">(선택 안함 / 빈도수)</option>` +
+                metricOptions.map(h => `<option value="${escapeHtml(h)}" ${h === selectedSecondaryCol ? 'selected' : ''}>${escapeHtml(h)}</option>`).join('');
+        }
+
+        function reRenderFromSelection() {
+            selectedLabelCol = document.getElementById('labelColumnSelect').value;
+            selectedValueCol = document.getElementById('valueColumnSelect').value;
+            selectedSecondaryCol = document.getElementById('secondaryColumnSelect').value;
+            renderAllInfographics();
+        }
+
+        /**
+         * Aggregate Data by Selected Category/Label Column
+         */
+        function getAggregatedData() {
+            const hasNumericValue = numericColumns.includes(selectedValueCol);
+            const hasSecondaryValue = selectedSecondaryCol && numericColumns.includes(selectedSecondaryCol);
+
+            const map = new Map();
+
+            rawData.forEach((row, idx) => {
+                const rawLabel = row[selectedLabelCol];
+                const label = (rawLabel && String(rawLabel).trim() !== "") ? String(rawLabel).trim() : `항목 ${idx + 1}`;
+
+                const val1 = hasNumericValue ? (parseNumericValue(row[selectedValueCol]) || 0) : 1;
+                const val2 = hasSecondaryValue ? (parseNumericValue(row[selectedSecondaryCol]) || 0) : 1;
+
+                if (!map.has(label)) {
+                    map.set(label, { label, value1: 0, value2: 0, count: 0 });
+                }
+                const entry = map.get(label);
+                entry.value1 += val1;
+                entry.value2 += val2;
+                entry.count += 1;
+            });
+
+            const list = Array.from(map.values());
+            // Sort descending by primary metric
+            list.sort((a, b) => b.value1 - a.value1);
+            return { list, hasNumericValue, hasSecondaryValue };
+        }
+
+        /**
+         * Render All Infographic Sections
+         */
+        function renderAllInfographics() {
+            const { list, hasNumericValue, hasSecondaryValue } = getAggregatedData();
+
+            const totalValue1 = list.reduce((acc, item) => acc + item.value1, 0);
+            const avgValue1 = list.length > 0 ? totalValue1 / list.length : 0;
+            const maxItem = list[0] || { label: '-', value1: 0 };
+            const topShare = totalValue1 > 0 ? ((maxItem.value1 / totalValue1) * 100).toFixed(1) : 0;
+
+            const metric1Name = hasNumericValue ? selectedValueCol : '건수(Count)';
+            const metric2Name = hasSecondaryValue ? selectedSecondaryCol : '항목 수';
+
+            // 1. Update Hero Infographic Banner
+            document.getElementById('datasetSummaryTag').textContent = `${selectedLabelCol} 기준 실시간 분석 (${rawData.length}개 데이터)`;
+            document.getElementById('heroHeadline').textContent = `${selectedLabelCol}별 ${metric1Name} 인포그래픽 리포트`;
+            document.getElementById('heroSubtext').textContent =
+                `총 ${list.length}개의 고유 그룹에서 집계된 ${metric1Name} 합계는 ${formatNumber(totalValue1)}이며, 평균은 ${formatNumber(avgValue1)}입니다.`;
+
+            document.getElementById('topItemName').textContent = maxItem.label;
+            document.getElementById('topItemValue').textContent = formatNumber(maxItem.value1);
+            document.getElementById('topItemShareBar').style.width = `${Math.min(100, topShare)}%`;
+            document.getElementById('topItemShareText').textContent = `전체 ${metric1Name} 중 ${topShare}% 차지`;
+
+            // 2. Render KPI Infographic Cards
+            renderKpiCards(list, totalValue1, avgValue1, maxItem, metric1Name);
+
+            // 3. Render Main Bar/Line Chart
+            document.getElementById('mainChartTitle').textContent = `${selectedLabelCol}별 ${metric1Name} 분포`;
+            document.getElementById('mainChartSubtitle').textContent = `상위 ${Math.min(list.length, 15)}개 항목 실시간 비교`;
+            renderMainChart(list.slice(0, 15), metric1Name);
+
+            // 4. Render Doughnut Composition Chart
+            document.getElementById('doughnutChartTitle').textContent = `${metric1Name} 점유율 구성`;
+            renderDoughnutChart(list, totalValue1, metric1Name);
+
+            // 5. Render Ranking Infographic Progress Bars
+            document.getElementById('rankingMetricBadge').textContent = metric1Name;
+            renderRankingBars(list.slice(0, 6), maxItem.value1, totalValue1);
+
+            // 6. Render Secondary Multi-Metric Chart
+            document.getElementById('secondaryChartTitle').textContent =
+                hasSecondaryValue ? `${metric1Name} vs ${metric2Name} 비교` : `${selectedLabelCol}별 데이터 건수 분포`;
+            document.getElementById('secondaryChartSubtitle').textContent =
+                hasSecondaryValue ? `두 주요 수치 지표의 항목별 대비` : `각 카테고리별 레코드 빈도수`;
+            renderSecondaryChart(list.slice(0, 10), metric1Name, metric2Name, hasSecondaryValue);
+
+            // 7. Render Live Data Table
+            renderDataTable(rawData);
+        }
+
+        /**
+         * Render 4 Infographic KPI Cards
+         */
+        function renderKpiCards(list, total, avg, maxItem, metricName) {
+            const kpiGrid = document.getElementById('kpiGrid');
+            const minItem = list[list.length - 1] || { label: '-', value1: 0 };
+
+            const cards = [
+                {
+                    title: `총 ${metricName} 합계`,
+                    value: formatNumber(total),
+                    sub: `전체 ${rawData.length}개 행 누적 집계`,
+                    icon: 'sigma',
+                    color: 'indigo',
+                    badge: 'TOTAL'
+                },
+                {
+                    title: `그룹별 평균 ${metricName}`,
+                    value: formatNumber(avg),
+                    sub: `${list.length}개 고유 ${selectedLabelCol} 기준`,
+                    icon: 'trending-up',
+                    color: 'cyan',
+                    badge: 'AVERAGE'
+                },
+                {
+                    title: `최대치 (${maxItem.label})`,
+                    value: formatNumber(maxItem.value1),
+                    sub: `최솟값(${minItem.label}): ${formatNumber(minItem.value1)}`,
+                    icon: 'crown',
+                    color: 'amber',
+                    badge: 'PEAK'
+                },
+                {
+                    title: `활성 데이터 항목 수`,
+                    value: `${formatNumber(list.length)}개`,
+                    sub: `총 ${headers.length}개 분석 컬럼 감지됨`,
+                    icon: 'database',
+                    color: 'emerald',
+                    badge: 'ACTIVE'
+                }
+            ];
+
+            const colorMap = {
+                indigo: 'bg-indigo-50 text-indigo-600 border-indigo-100',
+                cyan: 'bg-cyan-50 text-cyan-600 border-cyan-100',
+                amber: 'bg-amber-50 text-amber-600 border-amber-100',
+                emerald: 'bg-emerald-50 text-emerald-600 border-emerald-100'
+            };
+
+            kpiGrid.innerHTML = cards.map(c => `
+                <div class="bg-white rounded-3xl border border-slate-200/80 p-5 shadow-sm hover:shadow-md transition flex flex-col justify-between">
+                    <div class="flex items-center justify-between mb-3">
+                        <span class="text-xs font-semibold text-slate-500 truncate pr-2">${escapeHtml(c.title)}</span>
+                        <div class="w-9 h-9 rounded-xl ${colorMap[c.color]} border flex items-center justify-center shrink-0">
+                            <i data-lucide="${c.icon}" class="w-4 h-4"></i>
+                        </div>
+                    </div>
+                    <div>
+                        <div class="text-2xl font-extrabold text-slate-900 tracking-tight">${c.value}</div>
+                        <div class="flex items-center justify-between mt-2 pt-2 border-t border-slate-100">
+                            <span class="text-[11px] text-slate-500 truncate">${escapeHtml(c.sub)}</span>
+                            <span class="text-[10px] font-bold px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">${c.badge}</span>
+                        </div>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        /**
+         * Render Main Bar / Line Chart
+         */
+        function renderMainChart(items, metricName) {
+            const ctx = document.getElementById('mainChartCanvas').getContext('2d');
+            if (mainChartInstance) mainChartInstance.destroy();
+
+            const labels = items.map(i => i.label);
+            const dataValues = items.map(i => i.value1);
+
+            mainChartInstance = new Chart(ctx, {
+                type: currentMainChartType,
+                data: {
+                    labels,
+                    datasets: [{
+                        label: metricName,
+                        data: dataValues,
+                        backgroundColor: currentMainChartType === 'bar'
+                            ? items.map((_, idx) => PALETTE[idx % PALETTE.length] + 'E6')
+                            : 'rgba(79, 70, 229, 0.15)',
+                        borderColor: '#4f46e5',
+                        borderWidth: currentMainChartType === 'bar' ? 0 : 3,
+                        borderRadius: 8,
+                        fill: currentMainChartType === 'line',
+                        tension: 0.35,
+                        pointBackgroundColor: '#4f46e5',
+                        pointRadius: 4
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            backgroundColor: '#0f172a',
+                            padding: 12,
+                            cornerRadius: 10,
+                            callbacks: {
+                                label: (context) => ` ${metricName}: ${formatNumber(context.raw)}`
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            grid: { display: false },
+                            ticks: { font: { size: 11 }, color: '#64748b', maxRotation: 35 }
+                        },
+                        y: {
+                            beginAtZero: true,
+                            grid: { color: '#f1f5f9' },
+                            ticks: {
+                                font: { size: 11 },
+                                color: '#64748b',
+                                callback: (v) => formatNumber(v)
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        function switchMainChartType(type) {
+            currentMainChartType = type;
+            const btnBar = document.getElementById('btnChartBar');
+            const btnLine = document.getElementById('btnChartLine');
+
+            if (type === 'bar') {
+                btnBar.className = "px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-900 shadow-sm transition";
+                btnLine.className = "px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition";
+            } else {
+                btnLine.className = "px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-900 shadow-sm transition";
+                btnBar.className = "px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition";
+            }
+            reRenderFromSelection();
+        }
+
+        /**
+         * Render Doughnut Chart & Custom Percentage Legend
+         */
+        function renderDoughnutChart(list, total, metricName) {
+            const ctx = document.getElementById('doughnutChartCanvas').getContext('2d');
+            if (doughnutChartInstance) doughnutChartInstance.destroy();
+
+            // Group smaller items into "기타 (Others)" if more than 6 items
+            let chartItems = list.slice(0, 6);
+            if (list.length > 6) {
+                const othersSum = list.slice(6).reduce((acc, i) => acc + i.value1, 0);
+                chartItems.push({ label: '기타 항목', value1: othersSum });
+            }
+
+            doughnutChartInstance = new Chart(ctx, {
+                type: 'doughnut',
+                data: {
+                    labels: chartItems.map(i => i.label),
+                    datasets: [{
+                        data: chartItems.map(i => i.value1),
+                        backgroundColor: chartItems.map((_, idx) => PALETTE[idx % PALETTE.length]),
+                        borderWidth: 2,
+                        borderColor: '#ffffff',
+                        hoverOffset: 6
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    cutout: '66%',
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            backgroundColor: '#0f172a',
+                            padding: 10,
+                            cornerRadius: 10,
+                            callbacks: {
+                                label: (ctx) => {
+                                    const pct = total > 0 ? ((ctx.raw / total) * 100).toFixed(1) : 0;
+                                    return ` ${ctx.label}: ${formatNumber(ctx.raw)} (${pct}%)`;
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+
+            // Custom Infographic Legend
+            const legendContainer = document.getElementById('doughnutLegend');
+            legendContainer.innerHTML = chartItems.map((item, idx) => {
+                const pct = total > 0 ? ((item.value1 / total) * 100).toFixed(1) : 0;
+                const color = PALETTE[idx % PALETTE.length];
+                return `
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-2 min-w-0">
+                            <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color: ${color}"></span>
+                            <span class="truncate text-slate-700 font-medium">${escapeHtml(item.label)}</span>
+                        </div>
+                        <div class="flex items-center gap-2 shrink-0">
+                            <span class="font-bold text-slate-900">${pct}%</span>
+                            <span class="text-slate-400 text-[11px]">(${formatNumber(item.value1)})</span>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        /**
+         * Render Visual Infographic Ranking Progress Bars
+         */
+        function renderRankingBars(topItems, maxVal, totalVal) {
+            const container = document.getElementById('rankingBarsContainer');
+            if (topItems.length === 0) {
+                container.innerHTML = `<p class="text-xs text-slate-400">표시할 순위 데이터가 없습니다.</p>`;
+                return;
+            }
+
+            container.innerHTML = topItems.map((item, index) => {
+                const widthPct = maxVal > 0 ? Math.max(4, (item.value1 / maxVal) * 100) : 0;
+                const sharePct = totalVal > 0 ? ((item.value1 / totalVal) * 100).toFixed(1) : 0;
+                const medalColors = [
+                    'bg-amber-100 text-amber-700 border-amber-200',
+                    'bg-slate-200 text-slate-700 border-slate-300',
+                    'bg-orange-100 text-orange-700 border-orange-200'
+                ];
+                const badgeStyle = medalColors[index] || 'bg-slate-100 text-slate-600 border-slate-200';
+                const barColor = PALETTE[index % PALETTE.length];
+
+                return `
+                    <div class="space-y-1.5">
+                        <div class="flex items-center justify-between text-xs">
+                            <div class="flex items-center gap-2 min-w-0">
+                                <span class="w-5 h-5 rounded-md border ${badgeStyle} flex items-center justify-center font-bold text-[11px] shrink-0">
+                                    ${index + 1}
+                                </span>
+                                <span class="font-bold text-slate-800 truncate">${escapeHtml(item.label)}</span>
+                            </div>
+                            <div class="flex items-center gap-2 shrink-0">
+                                <span class="font-extrabold text-slate-900">${formatNumber(item.value1)}</span>
+                                <span class="text-[11px] text-slate-400">(${sharePct}%)</span>
+                            </div>
+                        </div>
+                        <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                            <div class="h-full rounded-full transition-all duration-700" style="width: ${widthPct}%; background-color: ${barColor}"></div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        /**
+         * Render Secondary Multi-Metric Horizontal Bar Chart
+         */
+        function renderSecondaryChart(items, metric1Name, metric2Name, hasSecondaryValue) {
+            const ctx = document.getElementById('secondaryChartCanvas').getContext('2d');
+            if (secondaryChartInstance) secondaryChartInstance.destroy();
+
+            const labels = items.map(i => i.label);
+            const datasets = hasSecondaryValue
+                ? [
+                    {
+                        label: metric1Name,
+                        data: items.map(i => i.value1),
+                        backgroundColor: '#4f46e5',
+                        borderRadius: 6
+                    },
+                    {
+                        label: metric2Name,
+                        data: items.map(i => i.value2),
+                        backgroundColor: '#10b981',
+                        borderRadius: 6
+                    }
+                ]
+                : [
+                    {
+                        label: '레코드 건수',
+                        data: items.map(i => i.count),
+                        backgroundColor: '#06b6d4',
+                        borderRadius: 6
+                    }
+                ];
+
+            secondaryChartInstance = new Chart(ctx, {
+                type: 'bar',
+                data: { labels, datasets },
+                options: {
+                    indexAxis: 'y',
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            display: hasSecondaryValue,
+                            position: 'top',
+                            labels: { boxWidth: 12, font: { size: 11 } }
+                        },
+                        tooltip: {
+                            backgroundColor: '#0f172a',
+                            padding: 10,
+                            cornerRadius: 10
+                        }
+                    },
+                    scales: {
+                        x: {
+                            beginAtZero: true,
+                            grid: { color: '#f1f5f9' },
+                            ticks: { font: { size: 11 }, color: '#64748b' }
+                        },
+                        y: {
+                            grid: { display: false },
+                            ticks: { font: { size: 11 }, color: '#475569' }
+                        }
+                    }
+                }
+            });
+        }
+
+        /**
+         * Render Live Data Table & Search Filter
+         */
+        function renderDataTable(rows) {
+            const thead = document.getElementById('dataTableHead');
+            const tbody = document.getElementById('dataTableBody');
+            document.getElementById('tableTotalCount').textContent = formatNumber(rows.length);
+
+            thead.innerHTML = `
+                <tr>
+                    <th class="py-3.5 px-4 w-12 text-center">#</th>
+                    ${headers.map(h => `<th class="py-3.5 px-4 whitespace-nowrap">${escapeHtml(h)}</th>`).join('')}
+                </tr>
+            `;
+
+            if (rows.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="${headers.length + 1}" class="py-8 text-center text-xs text-slate-400">일치하는 데이터가 없습니다.</td></tr>`;
+                return;
+            }
+
+            tbody.innerHTML = rows.slice(0, 200).map((row, idx) => `
+                <tr class="hover:bg-slate-50/80 transition">
+                    <td class="py-3 px-4 text-center text-xs text-slate-400 font-mono">${idx + 1}</td>
+                    ${headers.map(h => {
+                        const val = row[h] !== undefined ? row[h] : '';
+                        const isNum = numericColumns.includes(h);
+                        return `<td class="py-3 px-4 whitespace-nowrap ${isNum ? 'font-semibold text-slate-900' : 'text-slate-600'}">${escapeHtml(String(val))}</td>`;
+                    }).join('')}
+                </tr>
+            `).join('');
+        }
+
+        function filterTable() {
+            const query = document.getElementById('tableSearchInput').value.toLowerCase().trim();
+            if (!query) {
+                renderDataTable(rawData);
+                return;
+            }
+            const filtered = rawData.filter(row =>
+                headers.some(h => String(row[h] || '').toLowerCase().includes(query))
+            );
+            renderDataTable(filtered);
+        }
+
+        /**
+         * Export Current Dataset to CSV
+         */
+        function exportFilteredCsv() {
+            if (!rawData || rawData.length === 0) return;
+            const csv = Papa.unparse(rawData);
+            const blob = new Blob(["\uFEFF" + csv], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `live_dashboard_export_${new Date().toISOString().slice(0,10)}.csv`;
+            a.click();
+            URL.revokeObjectURL(url);
+        }
+
+        /**
+         * Auto-Refresh Timer & Controls
+         */
+        function startAutoRefreshTimer() {
+            if (timerId) clearInterval(timerId);
+            timerId = setInterval(() => {
+                if (!isAutoRefresh) return;
+                countdown--;
+                document.getElementById('countdownText').textContent = `자동 갱신: ${countdown}초`;
+                if (countdown <= 0) {
+                    fetchSheetData(false);
+                }
+            }, 1000);
+        }
+
+        function toggleAutoRefresh() {
+            isAutoRefresh = !isAutoRefresh;
+            const icon = document.getElementById('autoRefreshIcon');
+            const label = document.getElementById('autoRefreshLabel');
+            const badge = document.getElementById('liveBadge');
+            const countdownEl = document.getElementById('countdownText');
+
+            if (isAutoRefresh) {
+                countdown = refreshIntervalSeconds;
+                icon.setAttribute('data-lucide', 'pause-circle');
+                label.textContent = '자동갱신 ON';
+                countdownEl.textContent = `자동 갱신: ${countdown}초`;
+                badge.className = "inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200";
+                badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span> LIVE`;
+            } else {
+                icon.setAttribute('data-lucide', 'play-circle');
+                label.textContent = '자동갱신 OFF';
+                countdownEl.textContent = '자동 갱신 일시정지';
+                badge.className = "inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 border border-slate-200";
+                badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-slate-400"></span> PAUSED`;
+            }
+            lucide.createIcons();
+        }
+
+        function toggleSourcePanel() {
+            const panel = document.getElementById('sourcePanel');
+            panel.classList.toggle('hidden');
+        }
+
+        function updateCsvUrl() {
+            const newUrl = document.getElementById('csvUrlInput').value.trim();
+            if (!newUrl) return;
+            CSV_URL = newUrl;
+            selectedLabelCol = "";
+            selectedValueCol = "";
+            selectedSecondaryCol = "";
+            fetchSheetData(true);
+        }
+
+        /**
+         * Status Banner Helpers (No alert() used)
+         */
+        function showStatusBanner(msg, type = "info") {
+            const banner = document.getElementById('statusBanner');
+            const box = document.getElementById('statusBannerBox');
+            const icon = document.getElementById('statusIcon');
+            const text = document.getElementById('statusMessage');
+
+            banner.classList.remove('hidden');
+            text.textContent = msg;
+
+            if (type === "error") {
+                box.className = "p-4 rounded-2xl border bg-rose-50 border-rose-200 text-rose-800 flex items-center justify-between gap-4 text-xs sm:text-sm";
+                icon.setAttribute('data-lucide', 'alert-circle');
+            } else if (type === "warning") {
+                box.className = "p-4 rounded-2xl border bg-amber-50 border-amber-200 text-amber-800 flex items-center justify-between gap-4 text-xs sm:text-sm";
+                icon.setAttribute('data-lucide', 'alert-triangle');
+            } else {
+                box.className = "p-4 rounded-2xl border bg-emerald-50 border-emerald-200 text-emerald-800 flex items-center justify-between gap-4 text-xs sm:text-sm";
+                icon.setAttribute('data-lucide', 'check-circle-2');
+            }
+            lucide.createIcons();
+
+            if (type === "success") {
+                setTimeout(() => hideStatusBanner(), 4000);
+            }
+        }
+
+        function hideStatusBanner() {
+            document.getElementById('statusBanner').classList.add('hidden');
+        }
+
+        function escapeHtml(str) {
+            return String(str)
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#039;");
+        }
+    </script>
+</body>
+</html>
